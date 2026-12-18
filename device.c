@@ -262,6 +262,12 @@ bool cSatipDevice::ProvidesTransponder(const cChannel *channelP) const
   dbg_chan_switch("%s (%d) transponder=%d source=%c [device %d]", __PRETTY_FUNCTION__, channelP ? channelP->Number() : -1, channelP ? channelP->Transponder() : -1, channelP ? cSource::ToChar(channelP->Source()) : '?', deviceIndex);
   if (!ProvidesSource(channelP->Source()))
      return false;
+  // With frontends bound to sources (--server ...:S19.2E@1-2) a server has fewer tuners per
+  // source than VDR has satip devices: offer the transponder only if one is free for this device,
+  // so that VDR takes another device (e.g. a local card) instead of failing to tune.
+  cDvbTransponderParameters dtp(channelP->Parameters());
+  if (!cSatipDiscover::GetInstance()->CanAssignServer(deviceIndex, channelP->Source(), dtp.System()))
+     return false;
   return DeviceHooksProvidesTransponder(channelP);
 }
 
@@ -432,10 +438,12 @@ bool cSatipDevice::SetChannelDevice(const cChannel* channel, bool liveView)
      }
 
   auto discover = cSatipDiscover::GetInstance();
+  int frontend = 0;
   auto server = discover->AssignServer(deviceIndex,
                                        channel->Source(),
                                        channel->Transponder(),
-                                       cDvbTransponderParameters(channel->Parameters()).System());
+                                       cDvbTransponderParameters(channel->Parameters()).System(),
+                                       &frontend);
 
   if (!server) {
      dbg_chan_switch("%s No server for %s [device %d]", __PRETTY_FUNCTION__, *channel->ToText(), deviceIndex);
@@ -444,7 +452,14 @@ bool cSatipDevice::SetChannelDevice(const cChannel* channel, bool liveView)
 
   serverString = *discover->GetServerString(server);
 
-  if (tuner->SetSource(server, channel->Transponder(), params.c_str(), deviceIndex)) {
+  /* A frontend wired to certain sources only (--server ...:S19.2E@1-2) must be
+   * requested by its number, the server would otherwise take any free one.
+   * A frontend given in the channel's RID takes precedence.
+   */
+  if (frontend > 0 and (channel->Rid() % 100) == 0)
+     params = "fe=" + std::to_string(frontend) + "&" + params;
+
+  if (tuner->SetSource(server, channel->Source(), channel->Transponder(), params.c_str(), deviceIndex)) {
      currentChannel = *channel;
      /* Wait for actual channel tuning to prevent simultaneous frontend allocation failures.
       * Either timeout 1000ms or stopped by tuner using SetChannelTuned().
