@@ -301,4 +301,25 @@ VDR Plugin 'satip' Revision History
 - HISTORY
   - document changes.
 
+2026xxxx (frontend binding, Patrick Boettcher)
+----------------------------------------------------------------------
+- server.{c,h}, discover.{c,h}, device.c, README
+  - bind satellite positions to frontends in the server filter, for servers
+    whose inputs are cabled to different satellites without DiSEqC switch,
+    e.g. S19.2E@1-2,S28.2E@3+4; bound frontends are requested with "fe="
+  - track frontends by source and transponder, as the transponder number
+    alone is the same for one frequency on different satellites
+  - reserve a frontend when it is assigned; a device moving to another
+    frontend frees the one it used before; Attach() no longer takes a
+    frontend another device holds
+  - ProvidesTransponder() asks whether a frontend for the source is free
+    for this device, so VDR uses another device instead of failing
+- tuner.{c,h}
+  - tear the session down and SETUP anew when "fe=" changes, octoserve does
+    not allocate the new tuner for a PLAY with another "fe="
+  - TEARDOWN after a failed PLAY, the session would hold the tuner for 60 s
+  - a retune by PLAY updates the frontend bookkeeping like a SETUP
+  - retry failed connects after 1, 2, 4, 8, then 15 s instead of every 250 ms
+- test/frontend-binding.cc
+  - unit test of the frontend assignment, with stand-ins for VDR
 
